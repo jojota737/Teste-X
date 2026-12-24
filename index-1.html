@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lance Claro: analisador de xadrez</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.1.1/assets/chessground.cburnett.css" onerror="this.onerror=()=>{console.error('Peças SVG não carregaram');document.getElementById('status').textContent='As peças não carregaram. Abra este arquivo no Chrome com internet.'};this.href='https://unpkg.com/chessground@9.1.1/assets/chessground.cburnett.css'">
+<style>
+:root{color-scheme:dark;--bg:#1d2023;--pn:#272b30;--ln:#3a4047;--tx:#e8eaed;--mu:#9aa3ad;--ac:#7fae4f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:10px;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:860px){main{grid-template-columns:minmax(0,600px) minmax(0,1fr);align-items:start}}
+h1{font-size:19px;margin:0 0 6px}h2{font-size:15px;margin:0 0 6px}
+section{background:var(--pn);border:1px solid var(--ln);border-radius:8px;padding:10px;margin-bottom:10px}
+#row{display:flex;gap:6px}
+#bar{width:14px;background:#111;position:relative;border-radius:3px;overflow:hidden}
+#fill{position:absolute;bottom:0;width:100%;height:50%;background:#eee;transition:height .3s}
+#box{flex:1;min-width:0;aspect-ratio:1;position:relative}
+cg-board{background:conic-gradient(#769656 25%,#eeeed2 0 50%,#769656 0 75%,#eeeed2 0) 0 0/25% 25%}
+cg-board square.last-move{background:#f5f53270}
+cg-board square.selected{background:#14551e80}
+cg-board square.move-dest{background:radial-gradient(#0004 22%,#0000 23%)}
+cg-board square.oc.move-dest{background:radial-gradient(#0000 68%,#0004 69%)}
+cg-board square.check{background:radial-gradient(#f00 15%,#e7000099 45%,#9e000000 75%)}
+coords{color:#222;font-weight:700}
+button,select,textarea,input{font:inherit;color:var(--tx);background:#333940;border:1px solid var(--ln);border-radius:6px;padding:8px 10px}
+button{cursor:pointer}button.go{background:var(--ac);color:#10200a;font-weight:700}
+.ctl{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.ctl button{flex:1}
+textarea,input[type=file]{width:100%;margin-bottom:6px}
+#moves{max-height:240px;overflow:auto;display:grid;grid-template-columns:36px 1fr 1fr;gap:2px}
+#moves button,.line{background:none;border:0;text-align:left;padding:4px 6px}
+#moves button.on{background:#4a525b}
+.line{display:block;width:100%}
+#graph{width:100%;height:120px;background:#111;border-radius:4px;cursor:pointer}
+/* layout do chessground, embutido */
+.cg-wrap{position:relative;display:block}
+cg-container{position:absolute;top:0;left:0;width:100%;height:100%;display:block}
+cg-board{position:absolute;inset:0;display:block;line-height:0}
+cg-board square,.cg-wrap piece{position:absolute;top:0;left:0;width:12.5%;height:12.5%;pointer-events:none;z-index:2}
+.cg-wrap piece{background-size:cover;will-change:transform}
+.cg-wrap piece.dragging{z-index:11}.cg-wrap piece.anim{z-index:8}.cg-wrap piece.fading{opacity:.5;z-index:1}.cg-wrap piece.ghost{opacity:.3}
+.cg-wrap svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none;z-index:3;opacity:.6}
+cg-auto-pieces{position:absolute;inset:0;pointer-events:none}
+coords{position:absolute;display:flex;pointer-events:none;font-size:10px;z-index:4}
+coords.ranks{left:2px;top:0;height:100%;flex-direction:column-reverse}coords.ranks.black{flex-direction:column}
+coords.files{bottom:0;left:0;width:100%;text-align:right;padding-right:2px}coords.files.black{flex-direction:row-reverse}
+coords coord{flex:1}
+table{width:100%;border-collapse:collapse}td,th{padding:3px;border-bottom:1px solid var(--ln);text-align:right}td:first-child{text-align:left}
+.mu{color:var(--mu)}
+#badge{position:absolute;width:7%;aspect-ratio:1;border-radius:50%;z-index:8;display:flex;align-items:center;justify-content:center;transform:translate(-50%,-50%);border:2px solid #fff;box-shadow:0 2px 5px #0008;color:#fff;font-weight:800;font-size:min(3.4vw,17px);pointer-events:none;animation:pop .25s ease-out .15s both}
+#badge[hidden]{display:none}#badge svg{width:68%;height:68%;fill:#fff}
+@keyframes pop{from{opacity:0;scale:.4}}
+#promo{position:absolute;inset:40% 5%;z-index:9;background:var(--pn);display:none;gap:4px;padding:8px}#promo button{flex:1;padding:4px}
+</style>
+</head>
+<body>
+<main>
+<div>
+ <h1>Lance Claro</h1>
+ <div id="top" class="mu">Pretas</div>
+ <div id="row"><div id="bar"><div id="fill"></div></div><div id="box"><div id="board" style="width:100%;height:100%"></div><div id="promo"></div><div id="badge" role="img" hidden></div></div></div>
+ <div id="bot" class="mu">Brancas</div>
+ <div class="ctl">
+  <button id="first" aria-label="Primeira">⏮</button><button id="prev" aria-label="Anterior">◀</button><button id="play">Reproduzir</button><button id="next" aria-label="Próxima">▶</button><button id="last" aria-label="Última">⏭</button>
+  <select id="speed" aria-label="Velocidade"><option value="2000">0,5×</option><option value="1000" selected>1×</option><option value="500">2×</option></select>
+  <button id="flip">Girar</button><button id="back" hidden>Voltar à partida</button>
+ </div>
+</div>
+<div>
+ <section><h2 id="eval">Motor carregando…</h2><div id="lines"></div><div id="why"></div></section>
+ <section><div id="info" class="mu">Importe uma partida ou mova uma peça.</div><div id="moves"></div></section>
+ <section><svg id="graph" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+  <div class="ctl"><select id="depth" aria-label="Profundidade"><option>8</option><option selected>10</option><option>12</option><option>15</option><option>18</option></select><button id="run" class="go">Analisar partida</button><button id="halt" hidden>Parar análise</button></div><div id="status" class="mu"></div><details open><summary>Diagnóstico do motor</summary><button id="restart">Reiniciar motor</button><pre id="log" style="white-space:pre-wrap;font-size:12px"></pre></details></section>
+ <section><h2>Importar</h2><input type="file" id="file" accept=".pgn,.txt"><textarea id="text" rows="5" placeholder="Cole um PGN ou uma FEN"></textarea><button id="load" class="go">Carregar</button></section>
+ <section id="report" hidden></section>
+</div>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+async function lib(pkg){
+ let last;
+ for(const url of [`https://cdn.jsdelivr.net/npm/${pkg}/+esm`,`https://esm.sh/${pkg}`]){
+  try{return await import(url)}catch(e){console.warn('Falha ao carregar '+url,e);last=e}
+ }
+ $('eval').textContent='Não foi possível carregar '+pkg+'. Verifique a internet e abra o arquivo no Chrome.';
+ throw last;
+}
+const [{Chessground},{Chess}]=await Promise.all([lib('chessground@9.1.1'),lib('chess.js@1.0.0')]);
+const VAL={p:1,n:3,b:3,r:5,q:9,k:0},NAME={p:'peão',n:'cavalo',b:'bispo',r:'torre',q:'dama',k:'rei'};
+const START=new Chess().fen();
+
+/* ===== Jogo ===== */
+let game={start:START,moves:[],head:{}},ply=0,side=null,results=[],timer=null,run=0;
+const line=()=>side?side.moves:game.moves;
+const fenAt=i=>i?line()[i-1].after:(game.start);
+
+/* ===== Motor ===== */
+const cache=new Map(),queue=[];let worker=null,booting=null,current=null,listener=null;
+const ENGINE={js:'stockfish-19-lite-single.js',wasm:'stockfish-19-lite-single.wasm',jsSize:28230,wasmSize:1845971};
+function log(t){console.info('[motor] '+t);$('log').textContent+=t+'\n'}
+function engineError(e){console.error('Stockfish:',e);log('ERRO: '+e.message);$('eval').textContent='Motor NÃO funcional: '+e.message}
+function kill(err){worker?.terminate();worker=booting=null;const l=listener;listener=null;l?.fail(err)}
+function talk(cmds,done,ms,onLine){
+ return new Promise((ok,fail)=>{
+  const t=setTimeout(()=>{listener=null;fail(Error('sem resposta a "'+cmds.at(-1)+'".'))},ms);
+  listener={line(s){onLine?.(s);if(done(s)){clearTimeout(t);listener=null;ok(s)}},fail(e){clearTimeout(t);fail(e)}};
+  cmds.forEach(c=>worker.postMessage(c));
+ });
+}
+/* confere o arquivo na mesma origem antes de criar o Worker */
+async function check(name,size,isWasm){
+ const url=new URL(name,document.baseURI);
+ const r=await fetch(url,{cache:'no-cache'});
+ if(!r.ok)throw Error(`HTTP ${r.status} em ${url.href}. Envie o arquivo para a mesma pasta do HTML.`);
+ const bytes=new Uint8Array(await r.arrayBuffer());
+ if(isWasm&&String.fromCharCode(...bytes.slice(0,4))!=='\0asm')throw Error(name+' não é um WASM válido (download incompleto ou página de erro).');
+ if(!isWasm&&bytes[0]===60)throw Error(name+' contém HTML, não JavaScript.');
+ log(`OK ${name}: ${bytes.length} bytes`+(bytes.length===size?'':` (esperado ${size}; confira a versão 19.0.1)`));
+ return url;
+}
+async function boot(){
+ if(location.hostname.endsWith('claudeusercontent.com'))throw Error('a pré-visualização da Claude não fornece os arquivos do motor. Hospede o projeto em HTTPS.');
+ if(!/^https?:$/.test(location.protocol))throw Error('esta é uma pré-visualização ou arquivo local ('+location.protocol+'), onde o motor não pode carregar. Abra o endereço https:// da sua hospedagem no Chrome.');
+ const url=await check(ENGINE.js,ENGINE.jsSize,false);
+ await check(ENGINE.wasm,ENGINE.wasmSize,true);
+ worker?.terminate();worker=new Worker(url); // mesma origem; o JS acha o .wasm de mesmo nome ao lado
+ worker.onmessage=m=>String(m.data).split('\n').forEach(x=>listener?.line(x));
+ worker.onerror=ev=>{ev.preventDefault();kill(Error(ev.message||'o Worker falhou ao carregar.'))};
+ log('Worker criado');
+ await talk(['uci'],x=>x==='uciok',40000);log('uciok');
+ await talk(['setoption name MultiPV value 3','isready'],x=>x==='readyok',40000);log('readyok');
+ let score;
+ const best=(await talk(['position startpos','go depth 8'],x=>x.startsWith('bestmove'),40000,x=>{score=x.match(/score (cp|mate) -?\d+/)?.[0]||score})).split(' ')[1];
+ if(!score||!/^[a-h][1-8][a-h][1-8]/.test(best))throw Error('o teste não devolveu avaliação e melhor lance.');
+ log(`TESTE OK: ${score}, bestmove ${best}`);$('eval').textContent='Stockfish testado e funcional';
+}
+async function calculate(job){
+ booting??=boot();await booting;
+ if(job.cancelled)return null;
+ const sign=job.fen.split(' ')[1]==='w'?1:-1,lines=[];
+ const stopper=setTimeout(()=>worker?.postMessage('stop'),45000);
+ try{
+  await talk(['position fen '+job.fen,'go depth '+job.depth],x=>x.startsWith('bestmove'),60000,x=>{
+   const m=x.match(/ depth (\d+) .*?score (cp|mate) (-?\d+) .*? pv (.+)/);
+   if(!m||/bound/.test(x))return;
+   const n=+m[3]*sign,mate=m[2]==='mate'?n:undefined;
+   lines[+(x.match(/ multipv (\d+)/)?.[1]||1)-1]={depth:+m[1],mate,cp:mate===undefined?n:Math.sign(n)*(10000-Math.abs(n)),pv:m[4].trim().split(' ')};
+  });
+ }finally{clearTimeout(stopper)}
+ if(job.cancelled)return null;
+ if(!lines[0])throw Error('o motor não devolveu avaliação.');
+ return {depth:lines[0].depth,lines};
+}
+async function pump(){
+ if(current||!queue.length)return;
+ current=queue.shift();
+ try{const r=await calculate(current);if(r)cache.set(current.key,r);current.ok(r)}
+ catch(e){if(current.cancelled)current.ok(null);else{kill(e);current.fail(e)}}
+ current=null;pump();
+}
+function cancel(kind){
+ for(let i=queue.length-1;i>=0;i--)if(queue[i].kind===kind)queue.splice(i,1)[0].ok(null);
+ if(current?.kind===kind){current.cancelled=true;if(booting)worker?.postMessage('stop')}
+}
+function search(fen,depth,kind){
+ const c=new Chess(fen),key=depth+fen;
+ if(!c.moves().length){const cp=c.isCheckmate()?(c.turn()==='w'?-10000:10000):0;return Promise.resolve({depth,lines:[{cp,mate:c.isCheckmate()?0:undefined,pv:[]}]})}
+ if(cache.has(key))return Promise.resolve(cache.get(key));
+ return new Promise((ok,fail)=>{queue[kind==='live'?'unshift':'push']({fen,depth,kind,key,ok,fail});pump()});
+}
+
+/* ===== Análise ===== */
+const win=cp=>100/(1+Math.exp(-0.00368208*cp));
+const fmt=l=>l.mate!==undefined?(l.mate===0?'Mate':'Mate em '+Math.abs(l.mate)+(l.mate>0?' (brancas)':' (pretas)')):(l.cp>0?'+':'')+(l.cp/100).toFixed(2);
+const uci=m=>m.from+m.to+(m.promotion||'');
+const mv=u=>({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
+function san(fen,pv,n=6){const c=new Chess(fen),out=[];for(const u of pv.slice(0,n)){try{out.push(c.move(mv(u)).san)}catch{break}}return out.join(' ')}
+function forkAfter(fen,u){
+ const c=new Chess(fen);let m;try{m=c.move(mv(u))}catch{return false}
+ const p=c.fen().split(' ');p[1]=m.color;p[3]='-';
+ try{const t=new Chess(p.join(' ')).moves({square:m.to,verbose:true}).filter(x=>x.captured&&VAL[x.captured]>VAL[m.piece]);
+  const extra=c.isCheck()?1:0;return t.length+extra>=2}catch{return false}
+}
+function judge(m,a,b){
+ const s=m.color==='w'?1:-1,best=a.lines[0],w0=win(best.cp*s),w1=win(b.lines[0].cp*s);
+ const isBest=uci(m)===best.pv[0],loss=isBest?0:Math.max(0,w0-w1);
+ const gap=a.lines[1]?w0-win(a.lines[1].cp*s):0,legal=new Chess(m.before).moves().length;
+ const reply=b.lines[0].pv[0];
+ const sacrifice=!'pk'.includes(m.piece)&&reply&&reply.slice(2,4)===m.to&&VAL[m.piece]-(VAL[m.captured]||0)>=2;
+ let tag;
+ if(legal===1)tag='Única jogada';
+ else if(loss<2&&sacrifice&&gap>=8&&w1>=50&&w0<90)tag='Brilhante';
+ else if(isBest&&gap>=20)tag='Única jogada';
+ else if(isBest)tag='Melhor jogada';
+ else tag=loss<=2?'Excelente':loss<=5?'Boa':loss<=10?'Imprecisão':loss<=20?'Erro':'Erro grave';
+ const notes=[];
+ if(!isBest&&loss>5){
+  const bm=san(m.before,best.pv,1);
+  notes.push(`Você jogou ${m.san} e perdeu ${loss.toFixed(0)} pontos de chance de vitória. Melhor era ${bm}.`);
+  if(b.lines[0].mate!==undefined&&b.lines[0].cp*s<0)notes.push('Isso permite mate forçado contra o seu rei.');
+  if(best.mate!==undefined&&best.cp*s>0)notes.push('Você deixou passar um mate forçado.');
+  if(reply){
+   const r=new Chess(m.after);const rm=r.move(mv(reply));
+   if(rm.captured){const free=!r.moves({verbose:true}).some(x=>x.to===rm.to);
+    notes.push(`O adversário pode responder ${rm.san}, capturando ${NAME[rm.captured]} em ${rm.to}${free?' sem recaptura (peça pendurada)':''}.`)}
+   else notes.push(`A melhor resposta do adversário é ${rm.san}.`);
+   if(forkAfter(m.after,reply))notes.push('Essa resposta cria um garfo (ataque duplo).');
+  }
+  const bc=new Chess(m.before).move(mv(best.pv[0]));
+  if(bc.captured)notes.push(`Havia uma oportunidade com captura de ${NAME[bc.captured]} em ${bc.to}.`);
+  if(forkAfter(m.before,best.pv[0]))notes.push('A melhor jogada criava um garfo.');
+ }
+ return {tag,loss,best:san(m.before,best.pv,1),why:notes.join(' ')};
+}
+function phase(m,i){
+ if(i<20)return 'Abertura';
+ const mat=[...m.before.split(' ')[0].toLowerCase()].reduce((t,c)=>t+('nbrq'.includes(c)?VAL[c]:0),0);
+ return mat<=26?'Final':'Meio-jogo';
+}
+async function analyse(){
+ if(!game.moves.length){$('status').textContent='Carregue um PGN primeiro.';return}
+ stop();cancel('full');side=null;const id=++run,depth=+$('depth').value,evals=[];results=[];$('report').hidden=true;$('halt').hidden=false;
+ for(let i=0;i<=game.moves.length;i++){
+  $('status').textContent=`Analisando ${i+1} de ${game.moves.length+1}…`;
+  try{evals[i]=await search(i?game.moves[i-1].after:game.start,depth,'full')}catch(e){engineError(e);if(id===run){$('status').textContent=`Análise parou na posição ${i+1}: ${e.message}`;$('halt').hidden=true}return}
+  if(id!==run)return;
+  if(i)results[i-1]={...judge(game.moves[i-1],evals[i-1],evals[i]),ev:evals[i].lines[0]};
+   if(isBook(i-1)&&results[i-1].loss<=5)Object.assign(results[i-1],{tag:'Teoria',why:''});
+  graph();moveList();
+ }
+ $('halt').hidden=true;$('status').textContent='Análise concluída.';report();show(ply);
+}
+
+/* ===== Selos de revisão e teoria de abertura ===== */
+const BOOK=`e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7
+e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6
+e4 e5 Nf3 Nc6 Bc4 Nf6
+e4 e5 Nf3 Nc6 d4 exd4 Nxd4
+e4 e5 Nf3 d6 d4 Bg4
+e4 e5 Nf3 d6 d4 exd4 Nxd4 Nf6
+e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4
+e4 e5 f4 exf4
+e4 e5 Bc4 Nf6
+e4 e5 Nc3 Nf6
+e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6
+e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5
+e4 c5 Nf3 e6 d4 cxd4 Nxd4
+e4 c5 Nc3 Nc6
+e4 e6 d4 d5 Nc3 Nf6
+e4 e6 d4 d5 e5 c5
+e4 c6 d4 d5 Nc3 dxe4 Nxe4
+e4 c6 d4 d5 e5 Bf5
+e4 d5 exd5 Qxd5 Nc3 Qa5
+e4 d6 d4 Nf6 Nc3 g6
+d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7
+d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4
+d4 d5 c4 dxc4 Nf3 Nf6
+d4 d5 Bf4 Nf6 e3
+d4 Nf6 c4 g6 Nc3 Bg7 e4 d6
+d4 Nf6 c4 e6 Nc3 Bb4
+d4 Nf6 c4 e6 Nf3 b6
+c4 e5 Nc3 Nf6
+Nf3 d5 g3 Nf6`.split('\n').map(l=>l+' ');
+function isBook(i){
+ if(game.start!==START)return false;
+ const seq=line().slice(0,i+1).map(m=>m.san.replace(/[+#]/g,'')).join(' ')+' ';
+ return BOOK.some(l=>l.startsWith(seq));
+}
+const icon=d=>`<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+const BADGE={
+ 'Teoria':['#a8835a',icon('M2 5c4-2 7-1 9 1v14c-2-2-5-3-9-1zM22 5c-4-2-7-1-9 1v14c2-2 5-3 9-1z')],
+ 'Brilhante':['#1baca6','!!'],'Única jogada':['#4b87c5','!'],
+ 'Melhor jogada':['#6f9f3c',icon('M12 2l3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.800 21.1l1.4-7L2 9.300l7-.8z')],
+ 'Excelente':['#6f9f3c',icon('M2 10h4v11H2zM8 10l5-8c3 0 3 3 2 6h6c1 0 2 1 1.500 3l-2.500 8c-.5 1-1 2-2 2H8z')],
+ 'Boa':['#7d9b72',icon('M9 16.500l-4.500-4.500L2 14.500 9 21.500 22 8.500 19.500 6z')],
+ 'Imprecisão':['#d9a514','?!'],'Erro':['#e07b24','?'],'Erro grave':['#d63a3f','??']
+};
+function badge(){
+ const el=$('badge'),m=ply?line()[ply-1]:null;
+ const tag=m&&((!side&&results[ply-1]?.tag)||(isBook(ply-1)?'Teoria':null));
+ el.hidden=true;if(!tag)return;
+ let f=m.to.charCodeAt(0)-97,r=8-+m.to[1];
+ if(cg.state?.orientation==='black'){f=7-f;r=7-r}
+ const box=$('board');
+ el.style.left=box.offsetLeft+box.offsetWidth*Math.min(.96,(f+.92)/8)+'px';
+ el.style.top=box.offsetTop+box.offsetHeight*Math.max(.04,(r+.08)/8)+'px';
+ el.style.background=BADGE[tag][0];el.innerHTML=BADGE[tag][1];el.ariaLabel=el.title=tag;
+ void el.offsetWidth;el.hidden=false;
+}
+
+/* ===== Interface ===== */
+const cg=Chessground($('board'),{coordinates:true,animation:{duration:200},movable:{free:false,showDests:true,events:{after:userMove}},premovable:{enabled:false},highlight:{lastMove:true,check:true}});
+new ResizeObserver(()=>{cg.redrawAll();badge()}).observe($('box'));
+function show(i){
+ ply=Math.max(0,Math.min(i,line().length));
+ const fen=fenAt(ply),c=new Chess(fen),m=ply?line()[ply-1]:null,color=c.turn()==='w'?'white':'black',dests=new Map();
+ for(const x of c.moves({verbose:true}))dests.set(x.from,[...(dests.get(x.from)||[]),x.to]);
+ cg.set({fen,turnColor:color,check:c.isCheck()?color:false,lastMove:m?[m.from,m.to]:undefined,movable:{color,dests}});
+ $('back').hidden=!side;badge();
+ const r=!side&&m&&results[ply-1];
+ $('why').textContent=[r?`${m.san}: ${r.tag}. ${r.why}`:m&&isBook(ply-1)?`${m.san}: Teoria de abertura.`:'',m?.comment?'Comentário: '+m.comment:''].filter(Boolean).join(' ');
+ for(const v of side?[]:(game.vars||[]).filter(v=>v.from===ply-1)){
+  const b=document.createElement('button');b.className='line';b.textContent='Variante do PGN: '+v.moves.slice(v.from).map(x=>x.san).join(' ');
+  b.onclick=()=>{stop();side={moves:v.moves,from:v.from};show(v.from+1)};$('why').append(b);
+ }
+ moveList();graph();live(fen);
+}
+function live(fen){
+ const stale=()=>fenAt(ply)!==fen;
+ cancel('live');
+ search(fen,+$('depth').value,'live').then(r=>{
+  if(!r||stale())return;
+  const top=r.lines[0];
+  $('eval').textContent=`${fmt(top)} ${top.mate===undefined?(top.cp>30?'Vantagem das brancas':top.cp<-30?'Vantagem das pretas':'Equilíbrio'):''} (prof. ${r.depth})`;
+  $('fill').style.height=win(top.cp)+'%';
+  $('lines').replaceChildren(...r.lines.filter(l=>l&&l.pv.length).map(l=>{
+   const b=document.createElement('button');b.className='line';b.textContent=`${fmt(l)}  ${san(fen,l.pv)}`;
+   b.onclick=()=>{stop();userMove(...[mv(l.pv[0])].flatMap(m=>[m.from,m.to]),null,l.pv[0][4]||'q')};return b}));
+ },engineError);
+}
+function userMove(from,to,meta,promo){
+ const c=new Chess(fenAt(ply));
+ const needs=c.moves({verbose:true}).some(x=>x.from===from&&x.to===to&&x.promotion);
+ if(needs&&!promo){
+  const p=$('promo');p.style.display='flex';
+  p.replaceChildren(...[['q','Dama'],['r','Torre'],['b','Bispo'],['n','Cavalo']].map(([v,t])=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{p.style.display='none';userMove(from,to,null,v)};return b}));
+  return;
+ }
+ const m=c.move({from,to,promotion:promo});
+ if(line()[ply]&&uci(line()[ply])===uci(m))return show(ply+1);
+ side={moves:[...line().slice(0,ply),m],from:side?side.from:ply};
+ show(ply+1);
+}
+function moveList(){
+ const box=$('moves');box.replaceChildren();
+ const black=game.start.split(' ')[1]==='b'?1:0;
+ line().forEach((m,i)=>{
+  const k=i+black;
+  if(k%2===0||i===0){const n=document.createElement('span');n.className='mu';n.textContent=(Math.floor(k/2)+1)+'.';box.append(n);if(k%2)box.append(document.createElement('span'))}
+  const b=document.createElement('button'),r=!side&&results[i];
+  b.textContent=m.san+(r?({'Brilhante':' !!','Imprecisão':' ?!','Erro':' ?','Erro grave':' ??'}[r.tag]||''):'');
+  if(i===ply-1)b.className='on';b.onclick=()=>{stop();show(i+1)};box.append(b);
+ });
+}
+function graph(){
+ const g=$('graph'),n=game.moves.length;
+ if(!results.length){g.innerHTML='';return}
+ const x=i=>i/n*100,y=r=>100-win(r.ev.cp);
+ const pts=results.map((r,i)=>`${x(i+1)},${y(r)}`).join(' ');
+ const color={'Brilhante':'#27c7c0','Imprecisão':'#e8c547','Erro':'#ee8b36','Erro grave':'#e5484d'};
+ g.innerHTML=`<polygon points="0,100 0,50 ${pts} ${x(results.length)},100" fill="#ddd"/><path d="M0 50H100" stroke="#888" stroke-width=".5"/>`+
+  results.map((r,i)=>color[r.tag]?`<path d="M${x(i+1)} ${y(r)}h.01" stroke="${color[r.tag]}" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`:'').join('')+
+  (side?'':`<path d="M${x(ply)} 0V100" stroke="#7fae4f" stroke-width=".7"/>`);
+}
+$('graph').onclick=e=>{const r=$('graph').getBoundingClientRect();side=null;stop();show(Math.round((e.clientX-r.left)/r.width*game.moves.length))};
+function report(){
+ const acc=a=>a.length?(a.reduce((t,r)=>t+Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*r.loss)-3.1669)),0)/a.length).toFixed(1)+'%':'–';
+ const by=c=>results.filter((r,i)=>game.moves[i].color===c);
+ const ph=(c,p)=>results.filter((r,i)=>game.moves[i].color===c&&phase(game.moves[i],i)===p);
+ const row=(t,f)=>`<tr><td>${t}</td><td>${f('w')}</td><td>${f('b')}</td></tr>`;
+ $('report').hidden=false;
+ $('report').innerHTML='<h2>Relatório</h2><table><tr><th></th><th>Brancas</th><th>Pretas</th></tr>'+row('Precisão estimada',c=>acc(by(c)))+
+  ['Teoria','Brilhante','Única jogada','Melhor jogada','Excelente','Boa','Imprecisão','Erro','Erro grave'].map(t=>row(t,c=>by(c).filter(r=>r.tag===t).length)).join('')+
+  ['Abertura','Meio-jogo','Final'].map(p=>row(p,c=>acc(ph(c,p)))).join('')+
+  '</table><p class="mu">Perda em chance de vitória: Excelente até 2, Boa até 5, Imprecisão até 10, Erro até 20, Erro grave acima. Única: um só lance legal, ou a 2ª opção é 20+ pior. Brilhante: sacrifício capturável, perda menor que 2, 2ª opção 8+ pior, posição não perdida nem já ganha. Abertura: 20 primeiros meios-lances. Final: pouco material.</p>';
+}
+/* Leitor de PGN: separa cabeçalhos, comentários, variações e lances */
+function parsePgn(text){
+ const tokens=text.replace(/^%.*$/gm,'').match(/\{[^}]*\}?|;[^\n]*|\[\s*\w+\s+"(?:\\.|[^"\\\n])*"\s*\]|[()]|\$\d+|1-0|0-1|1\/2-1\/2|\*|\d+\.+|[^\s(){};\[\]]+|\S/g)||[];
+ const head={},vars=[],stack=[];let chess=null,moves=[],intro=[],from=0,ended=false,more=false;
+ for(const t of tokens){
+  const tag=t.match(/^\[\s*(\w+)\s+"((?:\\.|[^"\\])*)"\s*\]$/);
+  if(tag){if(chess||ended){more=true;break}head[tag[1]]=tag[2].replace(/\\(["\\])/g,'$1');continue}
+  if(t[0]==='{'||t[0]===';'){
+   if(t[0]==='{'&&!t.endsWith('}'))throw Error('comentário sem “}” de fechamento.');
+   const c=t.replace(/^[{;]|\}$/g,'').replace(/\[%[^\]]*\]/g,'').trim();
+   if(c){const m=moves.at(-1);if(m)m.comment=(m.comment?m.comment+' ':'')+c;else intro.push(c)}
+   continue;
+  }
+  if(t==='['||t===']'||t==='}')throw Error('cabeçalho ou comentário malformado perto de “'+t+'”. Cada cabeçalho deve ser [Nome "valor"].');
+  if(/^(\$\d+|\d+\.*|\.+|[!?]+|e\.p\.)$/.test(t))continue;
+  if(/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t)){if(!stack.length){head.Result??=t;ended=true}continue}
+  if(ended){more=true;break}
+  chess??=new Chess(head.FEN||START);
+  if(t==='('){
+   if(!moves.length)throw Error('variação antes do primeiro lance.');
+   stack.push({chess,moves,from});from=moves.length-1;
+   chess=new Chess(moves.at(-1).before);moves=moves.slice(0,-1);continue;
+  }
+  if(t===')'){
+   if(!stack.length)throw Error('parêntese “)” sem abertura.');
+   vars.push({from,moves});({chess,moves,from}=stack.pop());continue;
+  }
+  const san=t.replace(/[!?]+$/,'').replace(/^0-0-0/,'O-O-O').replace(/^0-0/,'O-O');
+  try{moves.push(chess.move(san))}
+  catch{throw Error(`lance inválido “${t}” (lance ${chess.fen().split(' ')[5]}, ${chess.turn()==='w'?'brancas':'pretas'}).`)}
+ }
+ if(stack.length)throw Error('variação sem “)” de fechamento.');
+ if(!moves.length&&!head.FEN)throw Error('nenhum lance encontrado no PGN.');
+ return {start:moves[0]?.before||new Chess(head.FEN).fen(),moves,head,vars,intro:intro.join(' '),more};
+}
+function load(text){
+ try{
+  text=text.replace(/^\uFEFF/,'').replace(/[“”]/g,'"').trim();if(!text)throw Error('cole um PGN ou uma FEN');
+  const c=new Chess();let next;
+  if(/^([pnbrqk1-8]+\/){7}[pnbrqk1-8]+\s/i.test(text)){c.load(text);next={start:c.fen(),moves:[],head:{}}}
+  else next=parsePgn(text);
+  stop();run++;cancel('full');$('halt').hidden=true;game=next;side=null;results=[];$('report').hidden=true;$('status').textContent='';
+  const h=game.head,who=(n,e,d)=>(h[n]||d)+(h[e]?` (${h[e]})`:'');
+  $('bot').textContent=who('White','WhiteElo','Brancas');$('top').textContent=who('Black','BlackElo','Pretas');
+  $('info').textContent=[h.Event,h.Site,h.Opening||h.ECO||'Abertura não informada no arquivo',h.Date,h.Result,game.intro].filter(Boolean).join(' | ');
+  if(game.more)$('status').textContent='O arquivo tem várias partidas: só a primeira foi carregada.';
+  show(0);
+ }catch(e){$('status').textContent='Não foi possível carregar: '+e.message}
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Reproduzir'}
+$('play').onclick=()=>{if(timer)return stop();if(ply>=line().length)show(0);$('play').textContent='Pausar';timer=setInterval(()=>{show(ply+1);if(ply>=line().length)stop()},+$('speed').value)};
+$('speed').onchange=stop;
+for(const[id,f]of Object.entries({first:()=>0,prev:()=>ply-1,next:()=>ply+1,last:()=>line().length}))$(id).onclick=()=>{stop();show(f())};
+$('back').onclick=()=>{const i=side.from;side=null;stop();show(i)};
+$('flip').onclick=()=>{cg.toggleOrientation();badge();const a=$('top').textContent;$('top').textContent=$('bot').textContent;$('bot').textContent=a};
+$('load').onclick=()=>load($('text').value);
+$('file').onchange=async e=>{const f=e.target.files[0];if(f){$('text').value=await f.text();load($('text').value)}};
+$('run').onclick=analyse;
+$('restart').onclick=()=>{run++;cancel('full');cancel('live');kill(Error('motor reiniciado.'));cache.clear();$('log').textContent='';$('halt').hidden=true;$('status').textContent='';$('eval').textContent='Reiniciando motor…';show(ply)};
+$('halt').onclick=()=>{run++;cancel('full');$('halt').hidden=true;$('status').textContent='Análise interrompida.'};
+$('depth').onchange=()=>show(ply);
+show(0); // desenha o tabuleiro; o motor inicia sob demanda, depois
+</script>
+</body>
+</html>
